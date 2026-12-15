@@ -34,6 +34,7 @@ class UserPool(Construct):
 
         self.user_pool_client = cognito.UserPoolClient(self, "Client",
             user_pool=self.user_pool,
+            auth_flows=cognito.AuthFlow(user_password=True, user_srp=True),
             generate_secret=False)
         
         

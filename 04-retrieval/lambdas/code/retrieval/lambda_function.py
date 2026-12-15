@@ -10,6 +10,7 @@ from bedrock_llm import ThinkingLLM
 cluster_arn = os.environ.get("CLUSTER_ARN")
 credentials_arn = os.environ.get("SECRET_ARN")
 database_name = os.environ.get("DATABASE_NAME")
+model_id = os.environ.get("MODEL_ID")
 
 # Initialize Aurora PostgreSQL client
 aurora = AuroraPostgres(cluster_arn, database_name, credentials_arn)
@@ -18,17 +19,30 @@ aurora = AuroraPostgres(cluster_arn, database_name, credentials_arn)
 aurora.execute_statement("select count(*) from bedrock_integration.knowledge_bases")
 
 
+MAX_QUERY_LENGTH = 1000
+
+
 def retrieve(event):
     # Extract information from the event
     video_id = event.get("video_id")
     content_type = event.get("content_type")
     query = event.get("query", "hola")
+    if not isinstance(query, str) or not query.strip() or len(query) > MAX_QUERY_LENGTH:
+        raise ValueError(f"query must be a non-empty string of at most {MAX_QUERY_LENGTH} characters")
     how = event.get("how", "cosine")
     k = event.get("k", 5)
-    
+    if isinstance(k, bool) or not isinstance(k, (int, str)):
+        raise ValueError("k must be an integer")
+    try:
+        k = int(k)
+    except ValueError:
+        raise ValueError("k must be an integer")
+    if how not in ("cosine", "l2"):
+        raise ValueError("how must be one of ['cosine', 'l2']")
+
     filter = []
-    if video_id: filter.append(dict(key="source", value=video_id))
-    if content_type: filter.append(dict(key="content_type", value=event.get("content_type")))
+    if video_id: filter.append(dict(key="source", value=str(video_id)))
+    if content_type: filter.append(dict(key="content_type", value=str(content_type)))
 
     retriever = CustomMultimodalRetriever(aurora_cluster=aurora, how=how, k=k)
     docs  = retriever.invoke(input=query, filter=filter)
@@ -36,7 +50,6 @@ def retrieve(event):
 
 
 def retrieve_generate(event):
-    model_id = event.get("model_id", "us.amazon.nova-pro-v1:0")
     query = event.get("query", "hola")
     docs  = retrieve(event)
     parsed_docs = parse_docs_for_context(docs)
@@ -44,18 +57,18 @@ def retrieve_generate(event):
 
     user_message = f"""Answer the user's questions based on the below context. 
 If the context doesn't contain any relevant information to the question, don't make something up and just say "I don't know". 
-BTW, IF YOU MAKE SOMETHING UP BY YOUR OWN YOU WILL BE FIRED. 
 For each statement in your response provide a [document_number] where n is the document number that provides the response. Dont include the actual content, just the [document_number].
 
 <question>
 {query}
 </question>
 
-<docuemnts>
+<documents>
 """
     llm_response = llm.answer([text_content_block(user_message), *parsed_docs, text_content_block("</documents>")])
 
-    return {"docs":docs, "response":llm_response[0].get("text")}
+    answer = next((block["text"] for block in llm_response if "text" in block), "")
+    return {"docs":docs, "response":answer}
 
 
 def process_event(api_event):
@@ -63,21 +76,24 @@ def process_event(api_event):
     body = api_event.get("body", "{}")
     if not body:
         body = "{}"
-    body = json.loads(body)
+    try:
+        body = json.loads(body)
+    except (TypeError, ValueError):
+        raise ValueError("Request body must be valid JSON")
+    if not isinstance(body, dict):
+        raise ValueError("Request body must be a JSON object")
     return body
 
 
 def lambda_handler(api_event, context):
 
-    print("Received event:", json.dumps(api_event))
-    
-    # Process the API Gateway event to extract the body
-    event = process_event(api_event)
-    print("Processed event body:", json.dumps(event))
-    
-    method = event.get("method", "retrieve")
-
     try:
+        # Process the API Gateway event to extract the body
+        event = process_event(api_event)
+        print("Processed event body:", json.dumps(event))
+
+        method = event.get("method", "retrieve")
+
         if method == "retrieve":
             docs = retrieve(event)
             docs_json = json.dumps({"docs": [json.loads(doc.model_dump_json()) for doc in docs] })
@@ -102,9 +118,11 @@ def lambda_handler(api_event, context):
         else:
             return build_response(400, json.dumps({"message": "Invalid method"}))
 
+    except ValueError as e:
+        return build_response(400, json.dumps({"message": str(e)}))
+
     except Exception as e:
         print(f"Error processing results: {str(e)}")
-        return build_response(500, 
-            json.dumps( {"message": f"Error: {str(e)}", "event": event}))
+        return build_response(500, json.dumps({"message": "Internal server error"}))
 
 

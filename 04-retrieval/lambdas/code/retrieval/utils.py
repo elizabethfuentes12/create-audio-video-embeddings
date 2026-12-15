@@ -93,7 +93,7 @@ def build_response(status_code, json_content):
         "headers": {
             "Content-Type": "text/html;charset=UTF-8",
             "charset": "UTF-8",
-            "Access-Control-Allow-Origin": "*"
+            "Access-Control-Allow-Origin": os.environ.get("ALLOWED_ORIGIN", "http://localhost:3000")
         },
         'body': json_content
     }

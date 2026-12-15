@@ -1,5 +1,6 @@
 from aws_cdk import (
     Duration,
+    Stack,
     aws_iam as iam,
     aws_lambda,
     Size,
@@ -21,6 +22,9 @@ BASE_LAMBDA_CONFIG = dict(
 
 from layers import LangchainCore
 
+MODEL_ID = "us.amazon.nova-2-lite-v1:0"
+EMBEDDINGS_MODEL_ID = "amazon.titan-embed-image-v1"
+
 
 class Lambdas(Construct):
     def __init__(self, scope: Construct, construct_id: str, **kwargs) -> None:
@@ -41,13 +45,16 @@ class Lambdas(Construct):
             **BASE_LAMBDA_CONFIG
         )
 
+        stack = Stack.of(self)
+        self.retrieval.add_environment(key="MODEL_ID", value=MODEL_ID)
         self.retrieval.add_to_role_policy(
-            iam.PolicyStatement(actions=["bedrock:*"], resources=["*"])
-        )
-        
-        self.retrieval.add_to_role_policy(
-            iam.PolicyStatement(actions=["s3:*"], resources=["*"])
-        )
-        self.retrieval.add_to_role_policy(
-            iam.PolicyStatement(actions=["dynamodb:*"], resources=["*"])
+            iam.PolicyStatement(
+                actions=["bedrock:InvokeModel"],
+                resources=[
+                    f"arn:aws:bedrock:{stack.region}::foundation-model/{EMBEDDINGS_MODEL_ID}",
+                    f"arn:aws:bedrock:{stack.region}:{stack.account}:inference-profile/{MODEL_ID}",
+                    # the us. inference profile routes to the model in any US Region
+                    f"arn:aws:bedrock:*::foundation-model/{MODEL_ID.split('.', 1)[1]}",
+                ],
+            )
         )
