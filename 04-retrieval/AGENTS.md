@@ -20,6 +20,8 @@ CDK (Python) stack `RetrievalStack`: Cognito-protected API Gateway (`POST /retri
 - Validation errors raise `ValueError` and return a clean 400; any other error returns a generic 500 (no event or exception text).
 - `ALLOWED_ORIGIN` (env, set by the stack) is used for the Lambda's CORS header; the API's preflight uses the same origin.
 - Clients must send the Cognito **ID token** in `Authorization` (access tokens get 401).
+- Status codes: 401 without a valid ID token, 400 validation, 403 for GET or any undefined method (only `POST /retrieve` exists), generic 500. API Gateway cuts requests at 29 s (504) regardless of the Lambda timeout.
+- Users are created by an admin (`admin-create-user` + `admin-set-user-password`), see the README. `tests/` holds 32 mocked unit tests.
 
 ## State
 - Verified on a real deploy: no token/garbage/access token 401, ID token 200, SQL injection payloads in `video_id`, `content_type`, `how`, `k` return empty results or 400 and the table stays intact.

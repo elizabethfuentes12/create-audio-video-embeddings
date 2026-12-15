@@ -87,6 +87,8 @@ By default, the application deploys to the us-west-2 region. To deploy to a diff
 export AWS_DEFAULT_REGION=your-preferred-region
 ```
 
+If `AWS_REGION` is also exported, the AWS CLI uses it instead of `AWS_DEFAULT_REGION`, so unset it or set both to the same Region.
+
 Use a US Region only. Answers are generated with the `us.amazon.nova-2-lite-v1:0` cross-Region inference profile, which works only from US Regions.
 
 ### Configure the Allowed Origin (Optional)
@@ -129,12 +131,36 @@ After deployment, you can verify the resources in the AWS Management Console:
 
 ### Making API Requests
 
-Every request needs a Cognito ID token in the `Authorization` header. Without it the API returns 401. The notebooks [apis/test.webook.ipynb](apis/test.webook.ipynb) and [test-retrival/02_test_webook.ipynb](test-retrival/02_test_webook.ipynb) create a user in the pool, sign in with `USER_PASSWORD_AUTH` and send the token:
+Every request needs a Cognito **ID token** (not the access token) in the `Authorization` header, with no `Bearer` prefix. Without a valid ID token the API returns 401. Self sign-up is disabled, so an administrator creates each user. The notebooks [apis/test.webook.ipynb](apis/test.webook.ipynb) and [test-retrival/02_test_webook.ipynb](test-retrival/02_test_webook.ipynb) create a user in the pool, sign in with `USER_PASSWORD_AUTH` and send the token:
 
 ```python
 headers = {"Authorization": auth["AuthenticationResult"]["IdToken"]}
 requests.post(api_url, json=request_body, headers=headers)
 ```
+
+To do the same from the command line, read the pool ID, app client ID and API URL from the SSM parameters listed above, then create a user and get a token:
+
+```bash
+aws cognito-idp admin-create-user --user-pool-id <user-pool-id> --username <your-email> \
+  --user-attributes Name=email,Value=<your-email> Name=email_verified,Value=true --message-action SUPPRESS
+aws cognito-idp admin-set-user-password --user-pool-id <user-pool-id> --username <your-email> \
+  --password '<your-password>' --permanent
+ID_TOKEN=$(aws cognito-idp initiate-auth --client-id <app-client-id> --auth-flow USER_PASSWORD_AUTH \
+  --auth-parameters USERNAME=<your-email>,PASSWORD='<your-password>' \
+  --query AuthenticationResult.IdToken --output text)
+
+curl -X POST "<api-url>" -H "Authorization: $ID_TOKEN" -H "Content-Type: application/json" \
+  -d '{"query": "your search query", "k": 5}'
+```
+
+Response codes:
+- `200`: success
+- `400`: invalid input (bad JSON, empty or too long `query` (over 1000 characters), `how` not allowed, `k` not an integer, unknown `method`)
+- `401`: missing or invalid token (an access token also returns 401)
+- `403`: any method other than POST, such as GET (only `POST /retrieve` and the CORS preflight exist)
+- `500`: generic "Internal server error"
+
+API Gateway stops a request after 29 seconds and returns 504, even though the Lambda function has a longer timeout. Slow `retrieve_generate` calls can hit this limit.
 
 The API supports the following endpoints:
 
@@ -154,11 +180,11 @@ Retrieves relevant content based on a query.
 ```
 
 **Parameters:**
-- `query`: The search query text
+- `query`: The search query text (1 to 1000 characters)
 - `video_id` (optional): Filter results by specific video ID
 - `content_type` (optional): Filter by content type (text or image)
-- `how`: Similarity method, `cosine` or `l2`. Any other value returns 400
-- `k`: Number of results to return, from 1 to 20 (larger values are capped at 20)
+- `how` (optional): Similarity method, `cosine` (default) or `l2`. Any other value returns 400
+- `k` (optional): Number of results to return, from 1 to 20 (default 5; larger values are capped at 20, a non-integer returns 400)
 
 **Response:**
 ```json
@@ -209,8 +235,17 @@ This stack creates a serverless API with the following components:
 1. **API Gateway REST API**: Provides HTTP endpoints for retrieval operations
 2. **Lambda Functions**:
    - `retrieval`: Performs vector similarity searches and generates responses
-4. **Integration with Aurora PostgreSQL**: Executes vector similarity searches
-5. **Integration with Amazon Bedrock**: Generates AI responses based on retrieved content
+3. **Integration with Aurora PostgreSQL**: Executes vector similarity searches with parameterized queries
+4. **Integration with Amazon Bedrock**: Generates AI responses based on retrieved content
+
+## Running the Tests
+
+The 32 unit tests mock the AWS clients, so they need no credentials, deployed stacks or network access:
+
+```bash
+pip install -r requirements.txt pytest langchain-core
+python -m pytest tests -q
+```
 
 ## Cost Considerations
 
@@ -251,7 +286,9 @@ If you encounter issues during deployment:
 ## Security
 
 This infrastructure is designed with security best practices in mind:
-- API authentication using Cognito
+- API authentication using Cognito (ID token required, no self sign-up)
+- CORS limited to a single allowed origin
+- Parameterized SQL, with `how` and filter keys restricted to an allowlist
 - Least privilege IAM permissions
 - Secure credential management
 - Encryption for data at rest and in transit
