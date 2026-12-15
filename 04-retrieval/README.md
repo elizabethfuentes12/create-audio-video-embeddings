@@ -5,7 +5,7 @@ This CDK project creates a retrieval API for searching and querying embeddings g
 - An API Gateway REST API with Cognito authentication
 - Lambda functions for retrieval operations
 - Integration with the Aurora PostgreSQL vector database
-- User authentication and authorization via Amazon Cognito (optional)
+- User authentication via Amazon Cognito (required on every request)
 
 This is the fourth and final component of the audio/video embeddings processing application, following the ECS cluster, Aurora PostgreSQL vector database, and audio/video workflow stacks.
 
@@ -81,10 +81,20 @@ pip install -r requirements.txt
 
 ### Configure Deployment Region (Optional)
 
-By default, the application deploys to the us-east-1 region. To deploy to a different region:
+By default, the application deploys to the us-west-2 region. To deploy to a different region:
 
 ```bash
 export AWS_DEFAULT_REGION=your-preferred-region
+```
+
+Use a US Region only. Answers are generated with the `us.amazon.nova-2-lite-v1:0` cross-Region inference profile, which works only from US Regions.
+
+### Configure the Allowed Origin (Optional)
+
+The API accepts browser (CORS) requests from one origin, `http://localhost:3000` by default. To allow your frontend instead:
+
+```bash
+cdk deploy -c allowed_origin=https://your-frontend.example.com
 ```
 
 ### Deploy the Retrieval API Stack
@@ -110,12 +120,21 @@ After deployment, you can verify the resources in the AWS Management Console:
 - SSM parameters in the Systems Manager Parameter Store:
   - `/videopgvector/api_retrieve`: Contains the API endpoint URL
   - `/videopgvector/lambda_retreval_name`: Contains the retrieval Lambda function name
+  - `/videopgvector/user_pool_id`: Contains the Cognito user pool ID
+  - `/videopgvector/app_client_id`: Contains the Cognito app client ID
   
   ![Diagram](image/retrieval_done.png)
 
 ## Using the API
 
 ### Making API Requests
+
+Every request needs a Cognito ID token in the `Authorization` header. Without it the API returns 401. The notebooks [apis/test.webook.ipynb](apis/test.webook.ipynb) and [test-retrival/02_test_webook.ipynb](test-retrival/02_test_webook.ipynb) create a user in the pool, sign in with `USER_PASSWORD_AUTH` and send the token:
+
+```python
+headers = {"Authorization": auth["AuthenticationResult"]["IdToken"]}
+requests.post(api_url, json=request_body, headers=headers)
+```
 
 The API supports the following endpoints:
 
@@ -138,8 +157,8 @@ Retrieves relevant content based on a query.
 - `query`: The search query text
 - `video_id` (optional): Filter results by specific video ID
 - `content_type` (optional): Filter by content type (text or image)
-- `how`: Similarity method (cosine or l2)
-- `k`: Number of results to return
+- `how`: Similarity method, `cosine` or `l2`. Any other value returns 400
+- `k`: Number of results to return, from 1 to 20 (larger values are capped at 20)
 
 **Response:**
 ```json
@@ -166,14 +185,14 @@ Retrieves content and generates an AI response.
 {
   "method": "retrieve_generate",
   "query": "Your question here",
-  "video_id": "optional-video-id",
-  "model_id": "us.amazon.nova-pro-v1:0"
+  "video_id": "optional-video-id"
 }
 ```
 
 **Additional Parameters:**
 - `method`: Set to "retrieve_generate" to use this endpoint
-- `model_id`: Amazon Bedrock model ID to use for response generation
+
+The answer is generated with Amazon Nova 2 Lite (`us.amazon.nova-2-lite-v1:0`), set by the stack. A `model_id` in the request is ignored.
 
 **Response:**
 ```json

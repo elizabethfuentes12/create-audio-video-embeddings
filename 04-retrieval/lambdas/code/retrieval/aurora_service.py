@@ -33,7 +33,10 @@ class AuroraPostgres:
     def similarity_search(self, vector, how="cosine", k=5, filter:List=[]):
         if how not in SIMILARITY_SQL:
             raise ValueError(f"how must be one of {list(SIMILARITY_SQL)}")
-        k = min(max(int(k), 1), MAX_K)
+        try:
+            k = min(max(int(k), 1), MAX_K)
+        except (TypeError, ValueError, OverflowError):
+            raise ValueError(f"k must be an integer between 1 and {MAX_K}")
 
         parameters = [
             {"name": "vector", "value": {"stringValue": str(list(vector))}},
