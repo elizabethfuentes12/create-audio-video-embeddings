@@ -13,7 +13,11 @@ El stack maestro utiliza recursos personalizados de AWS CDK para desplegar cada 
 
 ## Comunicación entre Stacks
 
-Los stacks se comunican entre sí mediante parámetros almacenados en AWS Systems Manager Parameter Store. Cada stack guarda sus outputs como parámetros SSM con el prefijo `/audio-video-embeddings/{stack-directory}/`, permitiendo que los stacks posteriores puedan acceder a esta información.
+Los stacks se comunican entre sí mediante parámetros almacenados en AWS Systems Manager Parameter Store. En el código de los módulos 01 a 04, los parámetros usan el prefijo `/videopgvector/` (por ejemplo `/videopgvector/ecs-vpc-id`, `/videopgvector/cluster_arn`). Los módulos 02, 03 y 04 leen esos parámetros al sintetizar, por eso 01 debe estar desplegado antes que 02 y 03.
+
+## Prerrequisito: el paquete `lib/`
+
+`app.py` importa `from lib.master_stack import MasterStack`, pero `lib/` está en el `.gitignore` de la raíz del repositorio y no está en el repo. Si falta, `cdk synth` falla con `ModuleNotFoundError: No module named 'lib'`. Provee ese paquete (`lib/master_stack.py`) o despliega los módulos 01 a 04 uno por uno, en orden. El stack se llama `AudioVideoEmbeddingsMasterStack` y usa `CDK_DEFAULT_ACCOUNT` y `CDK_DEFAULT_REGION` del entorno de CDK (por ejemplo con `AWS_PROFILE=<your-profile>`).
 
 ## Despliegue
 

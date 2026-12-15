@@ -30,7 +30,7 @@ The Aurora PostgreSQL database will store:
 - Python 3.8 or later
 - Node.js 14.x or later (for CDK)
 - AWS CDK Toolkit installed (`npm install -g aws-cdk`)
-- The ECS cluster stack (01-ecs-cluster) must be deployed first
+- The ECS cluster stack (01-ecs-cluster) must be deployed first, in the same region: `cdk synth` reads `/videopgvector/ecs-vpc-id` from SSM and fails if it is missing
 
 ## Project Setup
 
@@ -76,11 +76,11 @@ If you haven't used CDK in your AWS account/region before:
 cdk bootstrap aws://ACCOUNT-NUMBER/REGION
 ```
 
-Replace `ACCOUNT-NUMBER` with your AWS account ID and `REGION` with your desired AWS region (e.g., us-east-1).
+Replace `ACCOUNT-NUMBER` with your AWS account ID and `REGION` with your desired AWS region (e.g., us-west-2).
 
 ### Configure Deployment Region (Optional)
 
-By default, the application deploys to the us-east-1 region. To deploy to a different region:
+By default, the application deploys to the us-west-2 region. To deploy to a different region:
 
 ```bash
 export AWS_DEFAULT_REGION=your-preferred-region
@@ -102,7 +102,7 @@ This deployment takes approximately 594.29s.
 
 ![Diagram](image/aurora_deployment.png)
 
-This stack stores in AWS Systems Manager the cluster arn, secret arn and video table name values ​​needed to deploy other stacks that are part of this application.
+The stack is named `AURORA-PGVEC-STACK`. It stores in AWS Systems Manager the cluster arn, the secret arn and the database name values ​​needed to deploy other stacks that are part of this application.
 
 ### Verify Deployment
 
@@ -111,8 +111,8 @@ After deployment, you can verify the resources in the AWS Management Console:
 - Lambda functions in the Lambda console
 - SSM parameters in the Systems Manager Parameter Store:
   - `/videopgvector/cluster_arn`: Contains the Aurora cluster ARN
-  - `/videopgvector/secret_arn`: Contains the secret ARN for database credentials
-  - `/videopgvector/video_table_name`: Contains the table name for video embeddings
+  - `/videopgvector/secret_arn`: Contains the secret ARN of the `bedrock_user` database credentials
+  - `/videopgvector/video_table_name`: Contains the database name (`kbdata`); the embeddings table is `bedrock_integration.knowledge_bases`
 
 ![Diagram](image/aurora_done.png)
 
@@ -129,7 +129,7 @@ This stack creates the following components:
 
 ## Database Schema
 
-The main table (`knowledge_bases`) includes the following columns:
+The main table (`bedrock_integration.knowledge_bases`) includes the following columns:
 - `id`: UUID primary key
 - `embedding`: Vector representation (1024 dimensions)
 - `chunks`: Text content

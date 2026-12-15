@@ -2,7 +2,7 @@
 
 > This documentation was created with the help of [Generating documentation with Amazon Q Developer](https://docs.aws.amazon.com/amazonq/latest/qdeveloper-ug/doc-generation.html)
 
-Build a serverless solution that processes video content and makes it searchable using natural language. This solution extracts meaningful information from both audio and video, allowing you to find specific moments using simple queries. The app stores all vector information in Amazon Aurora PostgreSQL with pgvector, enabling combined semantic searches across visual and audio content. This project uses four AWS CDK stacks to create a complete video processing and search solution.
+Build a serverless solution that processes video content and makes it searchable using natural language. This solution extracts meaningful information from both audio and video, allowing you to find specific moments using simple queries. The app stores all vector information in Amazon Aurora PostgreSQL with pgvector, enabling combined semantic searches across visual and audio content. This project uses four AWS CDK apps (`01` to `04`, one stack each) to create a complete video processing and search solution.
 
 ![Diagram](image/video-embedding.png)
 
@@ -39,7 +39,8 @@ Before you begin, ensure you have:
 - AWS CLI configured with appropriate permissions
 - AWS CDK installed (`npm install -g aws-cdk`)
 - Python 3.8 or higher
-- Docker installed (for local development and testing)
+- Docker running when you deploy `03-audio-video-workflow` (CDK builds the container in `03-audio-video-workflow/container` as an image asset)
+- AWS credentials in your shell (set `AWS_PROFILE=<your-profile>`): each `app.py` calls STS and SSM at synth time
 - Access to Amazon Bedrock (request access if needed)
 
 ## 💰 Cost Considerations
@@ -54,6 +55,7 @@ This solution uses several AWS services that will incur costs:
 ## App Structure
 
 .
+├── 00-master-stack/                 # Optional master stack (needs a `lib/` package that is not in this repo)
 ├── 01-ecs-cluster/                  # ECS cluster infrastructure
 ├── 02-aurora-pg-vector/             # Aurora PostgreSQL with pgvector setup
 │   ├── aurora_postgres/             # Aurora database configuration
@@ -65,15 +67,15 @@ This solution uses several AWS services that will incur costs:
 │   │   └── code/                    # Lambda function implementations
 │   └── workflows/                   # Step Functions workflow definitions
 └── 04-retrieval/                    # Retrieval functionality
-   └── test-retrieval/              # Test scripts and notebooks
+   └── test-retrival/               # Test scripts and notebooks (folder name is spelled `retrival`)
 
 ## 🚀 Deployment Guide
 
 ### 1. Clone the repository:
 
 ```bash
-git clone https://github.com/build-on-aws/langchain-embeddings
-cd container-video-embeddings
+git clone https://github.com/elizabethfuentes12/create-audio-video-embeddings
+cd create-audio-video-embeddings
 ```
 ### 2. Set up the environment:
 Create a virtual environment:
@@ -91,58 +93,70 @@ source .venv/bin/activate
 .venv\Scripts\activate.bat
 ```
 
-Install dependencies:
+Install dependencies (each module has its own `requirements.txt`; install them before you deploy that module):
 ```bash
+pip install -r 01-ecs-cluster/requirements.txt
+pip install -r 02-aurora-pg-vector/requirements.txt
+pip install -r 03-audio-video-workflow/requirements.txt
 pip install -r 04-retrieval/requirements.txt
 ```
 
 
 ### 3. Deploy the infrastructure stacks:
 
+Deploy them one by one, in this order. `01-ecs-cluster` publishes the SSM parameters under `/videopgvector/` that `02`, `03` and `04` read while they synthesize, so `cdk synth` and `cdk deploy` fail in those modules until `01` (and `02` for `03`/`04`) is deployed. The region comes from `AWS_DEFAULT_REGION` (default `us-west-2`); use the same region in every module. If this is your first CDK deployment in the account/region, run `cdk bootstrap aws://<account-id>/<region>` first.
+
+> `00-master-stack` is not required. Its `app.py` imports `lib.master_stack`, but `lib/` is listed in `.gitignore` and is not committed, so `cdk synth` there fails with `ModuleNotFoundError: No module named 'lib'` unless you provide that package.
+
 Deploy the Amazon ECS cluster:
 
-``bash
+```bash
 cd 01-ecs-cluster
 cdk deploy
 ```
 
 Deploy Amazon Aurora PostgreSQL:
 
-``bash
+```bash
 cd ../02-aurora-pg-vector
 cdk deploy
 ```
 
 Deploy AWS Step Functions workflow:
-``bash
+```bash
 cd ../03-audio-video-workflow
 cdk deploy
 ```
 
 Deploy retrieval workflow:
-``bash
+```bash
 cd ../04-retrieval
 cdk deploy
 ```
 
 ## Testing the Application
 
-Navigate to the test environment:
+Navigate to the test environment (from the repository root):
 ```bash
-cd ../04-retrieval/test-retrieval/
+cd 04-retrieval/test-retrival/
 ```
 ### 1. Upload a video file to the input S3 bucket:
 ```bash
-aws s3 cp your-video.mp4 s3://your-input-bucket/
+aws s3 cp your-video.mp4 s3://your-input-bucket/video/
 ```
+The bucket is created by the `WORKFLOW-STACK` stack; its name is in the SSM parameter `/videopgvector/bucket_name`. Only objects under the `video/` prefix start the workflow.
 ### 2. The pipeline will automatically:
 - Extract audio and start transcription
 - Process video frames and generate embeddings
 - Store results in Aurora PostgreSQL
 
 ### 3. Query the results:
-- Open the notebook [01_query_audio_video_embeddings.ipynb](./04-retrieval/test-retrieval/01_query_audio_video_embeddings.ipynb)
-- Try the API with [02_test_webhook.ipynb](./04-retrieval/test-retrieval/02_test_webhook.ipynb)
+- Open the notebook [01_query_audio_video_embeddings.ipynb](./04-retrieval/test-retrival/01_query_audio_video_embeddings.ipynb)
+- Try the API with [02_test_webook.ipynb](./04-retrieval/test-retrival/02_test_webook.ipynb)
+
+## Checking for secrets before you commit
+
+Run `scripts/check-no-secrets.sh` from the repository root. It scans the staged changes for AWS account IDs and keys and exits with an error if it finds any; `scripts/check-no-secrets.sh --all` scans every tracked file. Use placeholders such as `<account-id>` and `<your-profile>` in docs and code.
 
 ## Troubleshooting
 
