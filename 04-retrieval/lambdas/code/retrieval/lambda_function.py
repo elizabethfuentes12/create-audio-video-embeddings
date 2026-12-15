@@ -10,6 +10,7 @@ from bedrock_llm import ThinkingLLM
 cluster_arn = os.environ.get("CLUSTER_ARN")
 credentials_arn = os.environ.get("SECRET_ARN")
 database_name = os.environ.get("DATABASE_NAME")
+model_id = os.environ.get("MODEL_ID")
 
 # Initialize Aurora PostgreSQL client
 aurora = AuroraPostgres(cluster_arn, database_name, credentials_arn)
@@ -27,8 +28,8 @@ def retrieve(event):
     k = event.get("k", 5)
     
     filter = []
-    if video_id: filter.append(dict(key="source", value=video_id))
-    if content_type: filter.append(dict(key="content_type", value=event.get("content_type")))
+    if video_id: filter.append(dict(key="source", value=str(video_id)))
+    if content_type: filter.append(dict(key="content_type", value=str(content_type)))
 
     retriever = CustomMultimodalRetriever(aurora_cluster=aurora, how=how, k=k)
     docs  = retriever.invoke(input=query, filter=filter)
@@ -36,7 +37,6 @@ def retrieve(event):
 
 
 def retrieve_generate(event):
-    model_id = event.get("model_id", "us.amazon.nova-pro-v1:0")
     query = event.get("query", "hola")
     docs  = retrieve(event)
     parsed_docs = parse_docs_for_context(docs)
@@ -44,18 +44,18 @@ def retrieve_generate(event):
 
     user_message = f"""Answer the user's questions based on the below context. 
 If the context doesn't contain any relevant information to the question, don't make something up and just say "I don't know". 
-BTW, IF YOU MAKE SOMETHING UP BY YOUR OWN YOU WILL BE FIRED. 
 For each statement in your response provide a [document_number] where n is the document number that provides the response. Dont include the actual content, just the [document_number].
 
 <question>
 {query}
 </question>
 
-<docuemnts>
+<documents>
 """
     llm_response = llm.answer([text_content_block(user_message), *parsed_docs, text_content_block("</documents>")])
 
-    return {"docs":docs, "response":llm_response[0].get("text")}
+    answer = next((block["text"] for block in llm_response if "text" in block), "")
+    return {"docs":docs, "response":answer}
 
 
 def process_event(api_event):
@@ -69,8 +69,6 @@ def process_event(api_event):
 
 def lambda_handler(api_event, context):
 
-    print("Received event:", json.dumps(api_event))
-    
     # Process the API Gateway event to extract the body
     event = process_event(api_event)
     print("Processed event body:", json.dumps(event))
@@ -101,6 +99,9 @@ def lambda_handler(api_event, context):
             return response
         else:
             return build_response(400, json.dumps({"message": "Invalid method"}))
+
+    except ValueError as e:
+        return build_response(400, json.dumps({"message": str(e)}))
 
     except Exception as e:
         print(f"Error processing results: {str(e)}")

@@ -2,8 +2,7 @@ from typing import List, Dict
 from botocore.config import Config
 import boto3
 
-DEFAULT_MODEL_ID = "us.anthropic.claude-3-7-sonnet-20250219-v1:0"
-#DEFAULT_MODEL_ID = "us.anthropic.claude-3-5-haiku-20241022-v1:0"
+DEFAULT_MODEL_ID = "us.amazon.nova-2-lite-v1:0"
 
 config = Config(
    retries = {
@@ -28,13 +27,16 @@ class ThinkingLLM:
         self.thinking_enabled = True if budget_tokens else False
         self.conversation: List[Dict] = []
         self.system_prompt = system_prompt
-        self.reasoning_config = {"thinking": {"type": "enabled", "budget_tokens": self.budget_tokens}}
+        if "anthropic" in self.model_id:
+            self.reasoning_config = {"thinking": {"type": "enabled", "budget_tokens": self.budget_tokens}}
+        else:
+            self.reasoning_config = {"reasoningConfig": {"type": "enabled", "maxReasoningEffort": "low"}}
 
         # Initialize Bedrock client
         self.client = boto3.client(service_name="bedrock-runtime", config=config)
 
     def answer(self, content) -> str:
-        """Get completion from Claude model based on conversation history.
+        """Get completion from the model based on conversation history.
 
         Returns:
             str: Model completion text
