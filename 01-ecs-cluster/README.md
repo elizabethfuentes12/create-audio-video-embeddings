@@ -27,7 +27,6 @@ The ECS cluster created by this stack will host containerized applications that 
 - Python 3.8 or later
 - Node.js 14.x or later (for CDK)
 - AWS CDK Toolkit installed (`npm install -g aws-cdk`)
-- Docker (for local testing if needed)
 
 ## Project Setup
 
@@ -73,11 +72,11 @@ If you haven't used CDK in your AWS account/region before:
 cdk bootstrap aws://ACCOUNT-NUMBER/REGION
 ```
 
-Replace `ACCOUNT-NUMBER` with your AWS account ID and `REGION` with your desired AWS region (e.g., us-east-1).
+Replace `ACCOUNT-NUMBER` with your AWS account ID and `REGION` with your desired AWS region (e.g., us-west-2).
 
 ### Configure Deployment Region (Optional)
 
-By default, the application deploys to the us-east-1 region. To deploy to a different region:
+By default, the application deploys to the us-west-2 region. To deploy to a different region:
 
 ```bash
 export AWS_DEFAULT_REGION=your-preferred-region
@@ -99,7 +98,7 @@ This deployment takes approximately 162 seg.
 
 ![Diagram](image/deployment.png)
 
-This stack stores in AWS Systems Manager the cluster name and VPC ID values ​​needed to deploy other stacks that are part of this application.
+The stack is named `VPC-ECS-CLUSTER-STACK`. It stores in AWS Systems Manager the cluster name and VPC ID values ​​needed to deploy other stacks that are part of this application.
 
 ```python
 ssm.StringParameter( self, "ssm-cluster", parameter_name="/videopgvector/ecs-cluster-name", string_value=ecs_cluster.cluster_name)
@@ -113,8 +112,8 @@ After deployment, you can verify the resources in the AWS Management Console:
 - ECS cluster named "video-processing" in the ECS console
 - A new VPC with public and private subnets in the VPC console
 - SSM parameters in the Systems Manager Parameter Store:
-  - `videopgvector/cluster-name`: Contains the ECS cluster name
-  - `videopgvector/vpc-id`: Contains the VPC ID
+  - `/videopgvector/ecs-cluster-name`: Contains the ECS cluster name
+  - `/videopgvector/ecs-vpc-id`: Contains the VPC ID
 
 
 ![Diagram](image/cdk_done.png)

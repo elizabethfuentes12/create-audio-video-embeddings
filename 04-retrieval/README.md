@@ -2,16 +2,16 @@
 
 This CDK project creates a retrieval API for searching and querying embeddings generated from audio and video files. The infrastructure includes:
 
-- An API Gateway REST API with Cognito authentication
+- An API Gateway REST API (no authorizer is attached by default)
 - Lambda functions for retrieval operations
 - Integration with the Aurora PostgreSQL vector database
-- User authentication and authorization via Amazon Cognito (optional)
+- Optional Cognito authorizer support in `apis/webhooks.py` (not wired into `RetrievalStack`)
 
 This is the fourth and final component of the audio/video embeddings processing application, following the ECS cluster, Aurora PostgreSQL vector database, and audio/video workflow stacks.
 
 ## Application Overview
 
-This stack creates a secure API that allows users to search and retrieve information from the audio and video embeddings stored in the Aurora PostgreSQL vector database. The API supports:
+This stack creates an API that allows users to search and retrieve information from the audio and video embeddings stored in the Aurora PostgreSQL vector database. The API supports:
 
 - Semantic search using vector similarity
 - Multimodal retrieval (text and images)
@@ -22,7 +22,7 @@ The retrieval system enables users to:
 - Find relevant content based on natural language queries
 - Retrieve specific segments of audio/video content
 - Generate AI-powered responses based on the retrieved content
-- Access content through a secure, authenticated API
+- Access content through an API (add the Cognito authorizer from `cognito/` before exposing it publicly)
 
 ## Key Components
 
@@ -40,7 +40,7 @@ The retrieval system enables users to:
 - The previous stacks must be deployed in this order:
   1. ECS cluster (01-ecs-cluster)
   2. Aurora PostgreSQL vector database (02-aurora-pg-vector)
-  3. Audio/video workflow (03-audio-video-workflow)
+  3. Audio/video workflow (03-audio-video-workflow), needed to have data to query; this stack's synth only reads `/videopgvector/cluster_arn`, `/videopgvector/secret_arn` and `/videopgvector/video_table_name` from SSM (written by 02)
 
 ## Project Setup
 
@@ -78,10 +78,11 @@ pip install -r requirements.txt
 
 ## Deployment
 
+The stack is named `RetrievalStack`. If this is your first CDK deployment in the account/region, run `cdk bootstrap aws://<account-id>/<region>` first.
 
 ### Configure Deployment Region (Optional)
 
-By default, the application deploys to the us-east-1 region. To deploy to a different region:
+By default, the application deploys to the us-west-2 region. To deploy to a different region:
 
 ```bash
 export AWS_DEFAULT_REGION=your-preferred-region
@@ -106,7 +107,6 @@ During deployment, you'll be prompted to confirm the IAM changes. Review them an
 After deployment, you can verify the resources in the AWS Management Console:
 - API Gateway REST API in the API Gateway console
 - Lambda functions in the Lambda console
-- Cognito user pool in the Cognito console
 - SSM parameters in the Systems Manager Parameter Store:
   - `/videopgvector/api_retrieve`: Contains the API endpoint URL
   - `/videopgvector/lambda_retreval_name`: Contains the retrieval Lambda function name
@@ -190,15 +190,14 @@ This stack creates a serverless API with the following components:
 1. **API Gateway REST API**: Provides HTTP endpoints for retrieval operations
 2. **Lambda Functions**:
    - `retrieval`: Performs vector similarity searches and generates responses
-4. **Integration with Aurora PostgreSQL**: Executes vector similarity searches
-5. **Integration with Amazon Bedrock**: Generates AI responses based on retrieved content
+3. **Integration with Aurora PostgreSQL**: Executes vector similarity searches
+4. **Integration with Amazon Bedrock**: Generates AI responses based on retrieved content
 
 ## Cost Considerations
 
 This stack creates resources that may incur AWS charges:
 - API Gateway requests
 - Lambda function invocations
-- Cognito user pool operations
 - Amazon Bedrock model invocations
 
 Consider using the AWS Pricing Calculator to estimate costs before deployment.
@@ -232,7 +231,7 @@ If you encounter issues during deployment:
 ## Security
 
 This infrastructure is designed with security best practices in mind:
-- API authentication using Cognito
+- Optional Cognito authentication (not enabled by default; the deployed API has no authorizer)
 - Least privilege IAM permissions
 - Secure credential management
 - Encryption for data at rest and in transit

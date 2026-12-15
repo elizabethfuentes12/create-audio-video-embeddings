@@ -43,6 +43,8 @@ The workflow runs in parallel to efficiently process both the visual and audio c
 - AWS CDK Toolkit installed (`npm install -g aws-cdk`)
 - The ECS cluster stack (01-ecs-cluster) must be deployed first
 - The Aurora PostgreSQL vector database stack (02-aurora-pg-vector) must be deployed second
+- Docker running: CDK builds `./container` as an image asset for the ECS task
+- The stack reads `/videopgvector/ecs-cluster-name`, `/videopgvector/ecs-vpc-id` (from 01) and `/videopgvector/cluster_arn`, `/videopgvector/secret_arn` (from 02) from SSM at synth time, in the same region
 
 ## Project Setup
 
@@ -88,17 +90,19 @@ If you haven't used CDK in your AWS account/region before:
 cdk bootstrap aws://ACCOUNT-NUMBER/REGION
 ```
 
-Replace `ACCOUNT-NUMBER` with your AWS account ID and `REGION` with your desired AWS region (e.g., us-east-1).
+Replace `ACCOUNT-NUMBER` with your AWS account ID and `REGION` with your desired AWS region (e.g., us-west-2).
 
 ### Configure Deployment Region (Optional)
 
-By default, the application deploys to the us-east-1 region. To deploy to a different region:
+By default, the application deploys to the us-west-2 region. To deploy to a different region:
 
 ```bash
 export AWS_DEFAULT_REGION=your-preferred-region
 ```
 
 ### Deploy the Workflow Stack
+
+The stack is named `WORKFLOW-STACK`. It publishes `/videopgvector/bucket_name` and `/videopgvector/state_machine_arn` to SSM.
 
 ```bash
 # Synthesize CloudFormation template to review changes
@@ -127,11 +131,11 @@ After deployment, you can verify the resources in the AWS Management Console:
 
 To process a media file:
 
-1. Upload an audio or video file to the S3 bucket in the `voice/` prefix
+1. Upload an audio or video file to the S3 bucket in the `video/` prefix
 2. The workflow will automatically start processing the file
 3. Monitor the workflow execution in the Step Functions console
 4. Once complete, the embeddings will be stored in the Aurora PostgreSQL database
-5. Key frames from videos will be stored in the S3 bucket under the `selected_frames/` prefix
+5. Key frames from videos will be stored in the S3 bucket under `<prefix>/<file>/selected_frames/` (next to the uploaded file's key)
 
 ## Architecture Details
 
