@@ -19,14 +19,27 @@ aurora = AuroraPostgres(cluster_arn, database_name, credentials_arn)
 aurora.execute_statement("select count(*) from bedrock_integration.knowledge_bases")
 
 
+MAX_QUERY_LENGTH = 1000
+
+
 def retrieve(event):
     # Extract information from the event
     video_id = event.get("video_id")
     content_type = event.get("content_type")
     query = event.get("query", "hola")
+    if not isinstance(query, str) or not query.strip() or len(query) > MAX_QUERY_LENGTH:
+        raise ValueError(f"query must be a non-empty string of at most {MAX_QUERY_LENGTH} characters")
     how = event.get("how", "cosine")
     k = event.get("k", 5)
-    
+    if isinstance(k, bool) or not isinstance(k, (int, str)):
+        raise ValueError("k must be an integer")
+    try:
+        k = int(k)
+    except ValueError:
+        raise ValueError("k must be an integer")
+    if how not in ("cosine", "l2"):
+        raise ValueError("how must be one of ['cosine', 'l2']")
+
     filter = []
     if video_id: filter.append(dict(key="source", value=str(video_id)))
     if content_type: filter.append(dict(key="content_type", value=str(content_type)))
@@ -63,19 +76,24 @@ def process_event(api_event):
     body = api_event.get("body", "{}")
     if not body:
         body = "{}"
-    body = json.loads(body)
+    try:
+        body = json.loads(body)
+    except (TypeError, ValueError):
+        raise ValueError("Request body must be valid JSON")
+    if not isinstance(body, dict):
+        raise ValueError("Request body must be a JSON object")
     return body
 
 
 def lambda_handler(api_event, context):
 
-    # Process the API Gateway event to extract the body
-    event = process_event(api_event)
-    print("Processed event body:", json.dumps(event))
-    
-    method = event.get("method", "retrieve")
-
     try:
+        # Process the API Gateway event to extract the body
+        event = process_event(api_event)
+        print("Processed event body:", json.dumps(event))
+
+        method = event.get("method", "retrieve")
+
         if method == "retrieve":
             docs = retrieve(event)
             docs_json = json.dumps({"docs": [json.loads(doc.model_dump_json()) for doc in docs] })
@@ -105,7 +123,6 @@ def lambda_handler(api_event, context):
 
     except Exception as e:
         print(f"Error processing results: {str(e)}")
-        return build_response(500, 
-            json.dumps( {"message": f"Error: {str(e)}", "event": event}))
+        return build_response(500, json.dumps({"message": "Internal server error"}))
 
 

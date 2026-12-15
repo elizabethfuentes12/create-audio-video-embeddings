@@ -55,6 +55,7 @@ class RetrievalStack(Stack):
 
         users = UserPool(self, "Users")
         allowed_origins = [self.node.try_get_context("allowed_origin") or "http://localhost:3000"]
+        Fn.retrieval.add_environment(key="ALLOWED_ORIGIN", value=allowed_origins[0])
         Api = WebhookApi(self, "API", Fn.retrieval, cognito=users.user_pool, allowed_origins=allowed_origins)
 
         ssm.StringParameter(self, "user-pool-id", parameter_name="/videopgvector/user_pool_id", string_value=users.pool_id)
