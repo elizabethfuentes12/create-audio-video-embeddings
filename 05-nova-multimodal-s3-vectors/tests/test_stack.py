@@ -87,7 +87,7 @@ def test_state_machine_definition_is_a_closed_graph():
     def check(states, start):
         assert start in states
         for name, state in states.items():
-            for target in [state.get("Next"), state.get("Default"), *[c["Next"] for c in state.get("Choices", [])]]:
+            for target in [state.get("Next"), state.get("Default"), *[c["Next"] for c in state.get("Choices", []) + state.get("Catch", [])]]:
                 assert target is None or target in states, (name, target)
             for branch in state.get("Branches", []):
                 check(branch["States"], branch["StartAt"])
@@ -96,6 +96,11 @@ def test_state_machine_definition_is_a_closed_graph():
     params = definition["States"]["EmbedAndTranscribe"]["Branches"][0]["States"]["StartEmbedding"]["Arguments"]["ModelInput"]
     assert params["taskType"] == "SEGMENTED_EMBEDDING"
     assert params["segmentedEmbeddingParams"]["video"]["embeddingMode"] == "AUDIO_VIDEO_COMBINED"
+    branches = definition["States"]["EmbedAndTranscribe"]["Branches"]
+    assert branches[0]["States"]["StartEmbedding"]["Retry"][0]["ErrorEquals"] == ["BedrockRuntime.ThrottlingException", "BedrockRuntime.ServiceQuotaExceededException"]
+    start_transcription = branches[1]["States"]["StartTranscription"]
+    assert start_transcription["Retry"][0]["ErrorEquals"] == ["Transcribe.LimitExceededException"]
+    assert start_transcription["Catch"][0]["Output"] == {"status": "FAILED"}
 
 
 class FakeS3:
@@ -155,7 +160,7 @@ def test_write_vectors_aligns_transcript_with_segments():
 
     result = module.lambda_handler({"bucket": "bkt", "key": "video/a.mp4", "embeddings_prefix": "embeddings/run/", "transcript_key": "transcripts/run.json", "transcript_ok": True}, None)
 
-    assert result == {"source": "video/a.mp4", "vectors": 3}
+    assert result == {"source": "video/a.mp4", "vectors": 3, "transcript": True}
     keys = {v["key"]: v["metadata"] for v in module.s3vectors.put}
     assert keys["video/a.mp4#video#0"]["transcript"] == "Hello, world"
     assert keys["video/a.mp4#transcript#0"]["content_type"] == "transcript"
@@ -184,3 +189,20 @@ def test_query_filters_dedupes_and_cites():
     assert module.s3vectors.query["filter"] == {"source": {"$eq": "video/a.mp4"}}
     assert body["sources"] == [{"source": "video/a.mp4", "start_s": 0, "end_s": 15, "content_type": "transcript", "distance": 0.1}]
     assert 'time="00:00-00:15">Hello, world<' in module.bedrock.prompt
+
+
+def test_write_vectors_without_transcript_stores_video_only():
+    module = load("write_vectors")
+    segment = {"embedding": [1, 0, 0, 0], "segmentMetadata": {"segmentIndex": 0, "segmentStartSeconds": 0, "segmentEndSeconds": 15}, "status": "SUCCESS"}
+    module.s3 = FakeS3({
+        "embeddings/run/job/segmented-embedding-result.json": json.dumps({"embeddingResults": [
+            {"embeddingType": "AUDIO_VIDEO_COMBINED", "status": "SUCCESS", "outputFileUri": "s3://bkt/embeddings/run/job/embedding-audio-video.jsonl"},
+        ]}),
+        "embeddings/run/job/embedding-audio-video.jsonl": json.dumps(segment),
+    })
+    module.bedrock, module.s3vectors = FakeBedrock(), FakeVectors()
+
+    result = module.lambda_handler({"bucket": "bkt", "key": "video/a.mp4", "embeddings_prefix": "embeddings/run/", "transcript_key": "transcripts/run.json", "transcript_ok": False}, None)
+
+    assert result == {"source": "video/a.mp4", "vectors": 1, "transcript": False}
+    assert [v["metadata"]["content_type"] for v in module.s3vectors.put] == ["video"]

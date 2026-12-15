@@ -79,5 +79,5 @@ def lambda_handler(event, context):
 
     for i in range(0, len(vectors), BATCH):
         s3vectors.put_vectors(indexArn=INDEX_ARN, vectors=vectors[i:i + BATCH])
-    print(f"Stored {len(vectors)} vectors for {source}")
-    return {"source": source, "vectors": len(vectors)}
+    print(f"Stored {len(vectors)} vectors for {source} (transcript: {event['transcript_ok']})")
+    return {"source": source, "vectors": len(vectors), "transcript": event["transcript_ok"]}

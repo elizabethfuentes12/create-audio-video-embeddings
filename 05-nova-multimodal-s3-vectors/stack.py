@@ -210,6 +210,10 @@ def ingest_definition() -> dict:
                     "OutputDataConfig": {"S3OutputDataConfig": {"S3Uri": f"{{% 's3://${{Bucket}}/embeddings/' & {run} & '/' %}}"}},
                 },
                 "Output": {"arn": "{% $states.result.InvocationArn %}"},
+                "Retry": [{
+                    "ErrorEquals": ["BedrockRuntime.ThrottlingException", "BedrockRuntime.ServiceQuotaExceededException"],
+                    "IntervalSeconds": 30, "BackoffRate": 2, "MaxAttempts": 6,
+                }],
                 "Next": "WaitEmbedding",
             },
             **poll("Embedding", {
@@ -235,6 +239,8 @@ def ingest_definition() -> dict:
                     "OutputKey": f"{{% 'transcripts/' & {run} & '.json' %}}",
                 },
                 "Output": {"job": f"{{% {run} %}}"},
+                "Retry": [{"ErrorEquals": ["Transcribe.LimitExceededException"], "IntervalSeconds": 30, "BackoffRate": 2, "MaxAttempts": 6}],
+                "Catch": [{"ErrorEquals": ["States.ALL"], "Output": {"status": "FAILED"}, "Next": "TranscriptionCompleted"}],
                 "Next": "WaitTranscription",
             },
             **poll("Transcription", {

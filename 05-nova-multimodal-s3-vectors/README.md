@@ -70,6 +70,15 @@ aws stepfunctions list-executions --state-machine-arn "$STATE_MACHINE" --max-ite
 
 When it shows `SUCCEEDED`, the segments are searchable. Nova Multimodal Embeddings accepts videos up to 2 hours and 2 GB in async mode.
 
+A failed transcription doesn't fail the run. Check the output: `"transcript": false` means only video vectors were stored, without transcript text.
+
+```bash
+EXECUTION=$(aws stepfunctions list-executions --state-machine-arn "$STATE_MACHINE" --max-items 1 --query "executions[0].executionArn" --output text)
+aws stepfunctions describe-execution --execution-arn "$EXECUTION" --query output --output text
+```
+
+Vector keys are `<video key>#video#<segment>` and `<video key>#transcript#<segment>`. Uploading the same key again overwrites them by segment, so a shorter replacement leaves the old extra segments behind, and deleting a video doesn't delete its vectors. Upload new versions under a new name.
+
 ## How do I ask a question?
 
 The API accepts only Cognito ID tokens. Create a user (the password needs 12 or more characters with uppercase, lowercase, a number and a symbol) and get a token:
