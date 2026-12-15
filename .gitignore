@@ -172,3 +172,9 @@ cython_debug/
 
 # PyPI configuration file
 .pypirc
+
+# CDK context (contains account IDs)
+cdk.context.json
+
+# macOS
+.DS_Store
