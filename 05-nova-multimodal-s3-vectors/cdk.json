@@ -1,0 +1,15 @@
+{
+  "app": "python3 app.py",
+  "build": "python3 -m pip install -q -r lambdas/requirements.txt --platform manylinux2014_aarch64 --only-binary=:all: --python-version 3.13 --upgrade -t build/boto3-layer/python",
+  "watch": {
+    "include": ["**"],
+    "exclude": ["README.md", "cdk*.json", "requirements*.txt", "**/__pycache__", "tests", "build"]
+  },
+  "context": {
+    "@aws-cdk/aws-lambda:recognizeLayerVersion": true,
+    "@aws-cdk/core:checkSecretUsage": true,
+    "@aws-cdk/aws-iam:minimizePolicies": true,
+    "@aws-cdk/aws-s3:createDefaultLoggingPolicy": true,
+    "@aws-cdk/aws-apigateway:disableCloudWatchRole": true
+  }
+}
