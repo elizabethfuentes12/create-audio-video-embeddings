@@ -6,6 +6,7 @@ from aws_cdk import (
     aws_ec2 as ec2,
     aws_ssm as ssm,
     aws_s3 as s3,
+    Aws,
     RemovalPolicy,
     aws_logs as logs,
     aws_iam as iam,
@@ -30,7 +31,7 @@ class AudioVideoWorkflowStack(Stack):
         cluster_arn         = ssm_client.get_parameter(Name="/videopgvector/cluster_arn")["Parameter"]["Value"]
         secret_arn          = ssm_client.get_parameter(Name="/videopgvector/secret_arn")["Parameter"]["Value"]
 
-        video_bucket        = s3.Bucket( self,"VideoBucket", removal_policy=RemovalPolicy.DESTROY, auto_delete_objects=True)
+        video_bucket        = s3.Bucket( self,"VideoBucket", removal_policy=RemovalPolicy.DESTROY, auto_delete_objects=True, enforce_ssl=True, block_public_access=s3.BlockPublicAccess.BLOCK_ALL)
 
         Fn                  = Lambdas(self, "Fn")
         T                   = Tables(self, "T")
@@ -58,11 +59,6 @@ class AudioVideoWorkflowStack(Stack):
 
         # Create a task role with permissions to access required AWS services
         task_role = iam.Role(self, "TaskRole", assumed_by=iam.ServicePrincipal("ecs-tasks.amazonaws.com"))
-
-        # Add permissions to the task role as needed
-        task_role.add_managed_policy(
-            iam.ManagedPolicy.from_aws_managed_policy_name("AmazonS3FullAccess")
-        )
 
         # Create the task definition
         task_definition = ecs.FargateTaskDefinition(
@@ -116,8 +112,9 @@ class AudioVideoWorkflowStack(Stack):
         T.transcriptions.grant_read_write_data(Fn.process_transcribe)
         T.transcriptions.grant_read_write_data(Fn.start_transcribe)
 
-        task_role.add_to_policy(iam.PolicyStatement(actions=["bedrock:*"], resources=["*"]))
-        Fn.process_results.add_to_role_policy(iam.PolicyStatement(actions=["bedrock:*"], resources=["*"]))
+        titan_embed_arn = f"arn:{Aws.PARTITION}:bedrock:{Aws.REGION}::foundation-model/amazon.titan-embed-image-v1"
+        task_role.add_to_policy(iam.PolicyStatement(actions=["bedrock:InvokeModel"], resources=[titan_embed_arn]))
+        Fn.process_results.add_to_role_policy(iam.PolicyStatement(actions=["bedrock:InvokeModel"], resources=[titan_embed_arn]))
         Fn.process_results.add_to_role_policy(iam.PolicyStatement(actions=["rds-data:ExecuteStatement"], resources=[cluster_arn]))
         Fn.process_results.add_to_role_policy(iam.PolicyStatement(actions=["secretsmanager:GetSecretValue"], resources=[secret_arn]))
 

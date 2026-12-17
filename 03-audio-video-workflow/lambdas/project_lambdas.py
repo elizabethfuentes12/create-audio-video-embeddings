@@ -1,4 +1,5 @@
 from aws_cdk import (
+    Aws,
     Duration,
     aws_iam as iam,
     aws_lambda,
@@ -47,9 +48,11 @@ class Lambdas(Construct):
             **BASE_LAMBDA_CONFIG,
         )
 
+        transcription_job_arn = f"arn:{Aws.PARTITION}:transcribe:{Aws.REGION}:{Aws.ACCOUNT_ID}:transcription-job/*"
+
         self.start_transcribe.add_to_role_policy(
             iam.PolicyStatement(
-                actions=["transcribe:StartTranscriptionJob"], resources=["*"]
+                actions=["transcribe:StartTranscriptionJob"], resources=[transcription_job_arn]
             )
         )
 
@@ -65,7 +68,7 @@ class Lambdas(Construct):
         )
         self.process_transcribe.add_to_role_policy(
             iam.PolicyStatement(
-                actions=["transcribe:GetTranscriptionJob"], resources=["*"]
+                actions=["transcribe:GetTranscriptionJob"], resources=[transcription_job_arn]
             )
         )
 
