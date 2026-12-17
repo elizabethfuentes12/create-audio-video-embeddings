@@ -22,7 +22,8 @@ from constructs import Construct
 HERE = Path(__file__).parent
 LAYER_DIR = HERE / "build" / "boto3-layer"
 EMBED_MODEL_ID = "amazon.nova-2-multimodal-embeddings-v1:0"
-ANSWER_MODEL_ID = "amazon.nova-2-lite-v1:0"
+ANSWER_MODEL_ID = "us.amazon.nova-2-lite-v1:0"  # Nova 2 Lite has no on-demand access: Converse needs an inference profile
+ANSWER_PROFILE_REGIONS = ("us-east-1", "us-east-2", "us-west-2")  # destination regions of the US profile
 DIMENSION = 1024
 SEGMENT_SECONDS = 15
 
@@ -55,7 +56,10 @@ class NovaVideoSearchStack(Stack):
         index.apply_removal_policy(RemovalPolicy.DESTROY)
 
         embed_model_arn = f"arn:{self.partition}:bedrock:{self.region}::foundation-model/{EMBED_MODEL_ID}"
-        answer_model_arn = f"arn:{self.partition}:bedrock:{self.region}::foundation-model/{ANSWER_MODEL_ID}"
+        answer_profile_arn = f"arn:{self.partition}:bedrock:{self.region}:{self.account}:inference-profile/{ANSWER_MODEL_ID}"
+        answer_model_arns = [
+            f"arn:{self.partition}:bedrock:{r}::foundation-model/{ANSWER_MODEL_ID.split('.', 1)[1]}" for r in ANSWER_PROFILE_REGIONS
+        ]
         boto3_layer = lambda_.LayerVersion(
             self, "Boto3Layer",
             code=lambda_.Code.from_asset(str(LAYER_DIR)),
@@ -90,7 +94,12 @@ class NovaVideoSearchStack(Stack):
         write_fn.add_to_role_policy(iam.PolicyStatement(actions=["s3vectors:PutVectors"], resources=[index.attr_index_arn]))
 
         query_fn = function("Query", "query", Duration.seconds(29), {"ANSWER_MODEL_ID": ANSWER_MODEL_ID})
-        query_fn.add_to_role_policy(iam.PolicyStatement(actions=["bedrock:InvokeModel"], resources=[embed_model_arn, answer_model_arn]))
+        query_fn.add_to_role_policy(iam.PolicyStatement(actions=["bedrock:InvokeModel"], resources=[embed_model_arn, answer_profile_arn]))
+        # The profile routes to the foundation model in its destination regions; allow only calls made through it.
+        query_fn.add_to_role_policy(iam.PolicyStatement(
+            actions=["bedrock:InvokeModel"], resources=answer_model_arns,
+            conditions={"StringEquals": {"bedrock:InferenceProfileArn": answer_profile_arn}},
+        ))
         query_fn.add_to_role_policy(iam.PolicyStatement(
             actions=["s3vectors:QueryVectors", "s3vectors:GetVectors"], resources=[index.attr_index_arn],
         ))
@@ -108,11 +117,10 @@ class NovaVideoSearchStack(Stack):
         # Bedrock and Transcribe read the video and write their results with this role's permissions.
         state_machine.add_to_role_policy(iam.PolicyStatement(actions=["s3:GetObject"], resources=objects("video")))
         state_machine.add_to_role_policy(iam.PolicyStatement(actions=["s3:PutObject"], resources=objects("embeddings", "transcripts")))
-        state_machine.add_to_role_policy(iam.PolicyStatement(actions=["bedrock:InvokeModel"], resources=[embed_model_arn]))
-        state_machine.add_to_role_policy(iam.PolicyStatement(
-            actions=["bedrock:GetAsyncInvoke"],
-            resources=[f"arn:{self.partition}:bedrock:{self.region}:{self.account}:async-invoke/*"],
-        ))
+        async_invoke_arn = f"arn:{self.partition}:bedrock:{self.region}:{self.account}:async-invoke/*"
+        # StartAsyncInvoke is authorized as bedrock:InvokeModel on the model AND on the async-invoke resource.
+        state_machine.add_to_role_policy(iam.PolicyStatement(actions=["bedrock:InvokeModel"], resources=[embed_model_arn, async_invoke_arn]))
+        state_machine.add_to_role_policy(iam.PolicyStatement(actions=["bedrock:GetAsyncInvoke"], resources=[async_invoke_arn]))
         # StartTranscriptionJob supports no resource-level permissions; scope it to this bucket instead.
         state_machine.add_to_role_policy(iam.PolicyStatement(
             actions=["transcribe:StartTranscriptionJob"], resources=["*"],

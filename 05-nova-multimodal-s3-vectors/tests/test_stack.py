@@ -49,6 +49,25 @@ def test_only_start_transcription_job_uses_resource_star_and_is_scoped_to_the_bu
     assert "transcribe:OutputBucketName" in star[0]["Condition"]["StringEquals"]
 
 
+def test_state_machine_can_start_async_invoke_on_the_model_and_the_async_resource(template):
+    # StartAsyncInvoke needs bedrock:InvokeModel on the model AND on async-invoke/*.
+    # Without the second resource the ingest run fails with AccessDenied (found in a live deploy).
+    invoke = [s for s in statements(template) if "bedrock:InvokeModel" in ([s["Action"]] if isinstance(s["Action"], str) else s["Action"])
+              and any("async-invoke" in json.dumps(r) for r in (s["Resource"] if isinstance(s["Resource"], list) else [s["Resource"]]))]
+    assert len(invoke) == 1, invoke
+    resources = json.dumps(invoke[0]["Resource"])
+    assert "foundation-model" in resources and "async-invoke/*" in resources
+
+
+def test_answer_model_is_called_through_an_inference_profile(template):
+    # Nova 2 Lite rejects on-demand invocation with the bare model id (found in a live deploy).
+    assert stack.ANSWER_MODEL_ID.startswith("us."), stack.ANSWER_MODEL_ID
+    gated = [s for s in statements(template) if "Condition" in s and "bedrock:InferenceProfileArn" in json.dumps(s["Condition"])]
+    assert len(gated) == 1, gated
+    assert "inference-profile/" + stack.ANSWER_MODEL_ID in json.dumps(gated[0]["Condition"])
+    assert all("foundation-model/amazon.nova-2-lite-v1:0" in json.dumps(r) for r in gated[0]["Resource"])
+
+
 def test_media_bucket_is_private_and_tls_only(template):
     template.has_resource_properties("AWS::S3::Bucket", {
         "PublicAccessBlockConfiguration": {"BlockPublicAcls": True, "BlockPublicPolicy": True, "IgnorePublicAcls": True, "RestrictPublicBuckets": True},
